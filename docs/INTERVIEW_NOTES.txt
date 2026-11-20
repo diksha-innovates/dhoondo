@@ -1,0 +1,158 @@
+================================================================================
+DHOONDO - INTERVIEW NOTES
+================================================================================
+
+--------------------------------------------------------------------------------
+30-SECOND PITCH
+--------------------------------------------------------------------------------
+
+Instagram has no search for your Saved folder, and none for the reels
+you reposted either. Dhoondo imports your official data export, works
+out which reels you saved and which you reposted (a reel can be both),
+tags each one with a topic using an offline tagger, and lets you search
+in plain language - typos and synonyms forgiven - with AI as an
+optional upgrade, not a requirement.
+
+--------------------------------------------------------------------------------
+THE ARCHITECTURE, IN ONE BREATH
+--------------------------------------------------------------------------------
+
+A thin FastAPI layer calls a Dhoondo service class, which delegates to
+four collaborators - importers, topics, ai, search - and stores
+everything through a ReelStore Protocol backed by SQLite today and
+swappable for Postgres later. No layer above storage knows SQL exists.
+
+--------------------------------------------------------------------------------
+KEY DECISIONS
+--------------------------------------------------------------------------------
+
+  decision                        why                          trade-off
+  -------------------------------  ----------------------------  --------------
+  Official export, never           Scraping breaks on any UI     Users must
+  scraping                         change and risks the          wait for
+                                    account; the export is        Instagram's
+                                    stable and sanctioned.         export email.
+
+  Hybrid search, not pure          Pure embeddings miss exact     More moving
+  embeddings                       words and need an AI key;      parts (four
+                                    pure keyword search misses     signals to
+                                    typos and synonyms.            tune) than one.
+
+  An offline topic tagger          Dhoondo must work with zero    Signal lists
+  (regex signal words)             AI configuration - the whole   need upkeep as
+                                    point is "usable immediately". language shifts.
+
+  Word coverage, not plain         Plain cosine rewards a reel    Needed its own
+  cosine, for the word signal      for matching on ANY shared     "coverage"
+                                    word; coverage asks how much   function instead
+                                    of the QUERY got matched, so   of reusing
+                                    a long query isn't satisfied   sklearn's
+                                    by one lucky word.             cosine alone.
+
+  A per-workspace cache keyed      Rebuilding a TF-IDF index on    A version
+  by a version counter, not        every search would be too      counter has to
+  by time                          slow; a time-based cache can    be bumped on
+                                    serve stale results after a    every write,
+                                    write.                         everywhere.
+
+  SQLite first, behind a           Simplest thing that works for   A clean swap,
+  Protocol                         one process; the Protocol       not a free
+                                    means Postgres is a swap, not   one - someone
+                                    a rewrite.                      still has to
+                                                                     write it.
+
+  One row per reel, with a         A reel saved AND reposted       Every write
+  sources list                     should show once, not twice -   path has to
+                                    "sources" is a union, not a     union sources
+                                    separate reposts table.         instead of
+                                                                     just inserting.
+
+  Detect saved vs. reposted        Instagram's export splits data   A file with an
+  from file paths, with a          by folder; letting the user      ambiguous name
+  manual override                 override it handles exports      needs the
+                                    that don't follow that           override.
+                                    pattern.
+
+  No login                         Each browser gets a random       The library
+                                    workspace id in local storage -  doesn't follow
+                                    zero signup friction for a       you to another
+                                    portfolio demo.                  device.
+
+  A stdlib-only AI client          No vendor SDK means any          A few more
+  (urllib)                         OpenAI-compatible endpoint        lines than
+                                    works, and there's one fewer     "pip install
+                                    dependency to version-pin.       openai".
+
+  A no-build frontend              Nothing to compile means the     No JSX, no
+                                    whole app runs from one          component
+                                    "uvicorn app.main:app" command.  reuse beyond
+                                                                      plain functions.
+
+--------------------------------------------------------------------------------
+THE SCORE FORMULA
+--------------------------------------------------------------------------------
+
+  score = 0.45*word + 0.20*char + 0.35*topic + 0.55*meaning
+
+  word = TF-IDF coverage + cosine   char = char 3-5gram cosine (typos)
+  topic = offline tag match (+ related topics at half strength)
+  meaning = AI embedding cosine, only when AI is configured
+
+--------------------------------------------------------------------------------
+LIKELY QUESTIONS
+--------------------------------------------------------------------------------
+
+  Why not just paste captions into ChatGPT?
+    That works for one search on a handful of reels. Dhoondo indexes
+    thousands of reels, keeps your notes and topics, filters by
+    saved/reposted, and works instantly without re-pasting anything.
+
+  Isn't this scraping Instagram?
+    No - Dhoondo never logs in, never automates the Instagram UI, and
+    never asks for a password. It only reads the ZIP/JSON file
+    Instagram itself generates when you ask it for your data.
+
+  What's the biggest limitation right now?
+    No account system: the library lives in one browser's local
+    storage, so it doesn't follow you to a new device, and clearing
+    site data loses it.
+
+  How would this scale to a million users?
+    Swap SQLiteReelStore for a Postgres-backed store behind the same
+    Protocol, move search signals into Postgres (full-text, pg_trgm,
+    pgvector), and move AI enrichment into a job queue. See
+    docs/SCALING.txt.
+
+  How did you test search quality?
+    Hand-picked queries against a 61-reel sample library with known
+    right answers - e.g. "protien brekfast" should surface the protein
+    breakfast reel first - encoded as pytest assertions, not eyeballing.
+
+  How did you add reposts without breaking saved-only users?
+    A database migration that adds the "sources" and "keywords" columns
+    with safe defaults to any existing database, plus a test that opens
+    a deliberately old-format database and checks it still reads back
+    sources as ["saved"].
+
+  How is data isolated between users?
+    Every row is scoped to a workspace_id, and every store method takes
+    it as a required argument - there's no code path that reads across
+    workspaces.
+
+  What about security?
+    The frontend never uses innerHTML with reel or user data (textContent
+    and DOM nodes only, so a malicious caption can't inject a script);
+    uploads are size-capped; the Docker image runs as a non-root user.
+
+  What would you do differently with more time?
+    Real accounts instead of a local-storage workspace id, and moving
+    the search index into Postgres so it isn't rebuilt from scratch in
+    memory per server process.
+
+--------------------------------------------------------------------------------
+NUMBERS TO REMEMBER
+--------------------------------------------------------------------------------
+
+  61 sample reels   49 saved, 15 reposted, 3 both
+  17 topics         4 search signals (word, char, topic, meaning)
+  27+ tests         pytest -q, plus a ruff lint pass

@@ -1,0 +1,135 @@
+================================================================================
+DHOONDO - ARCHITECTURE
+================================================================================
+
+   Browser (HTML/CSS/JS)
+        |  X-Workspace header
+        v
+   FastAPI routes (app/main.py)  -- thin, no logic
+        |
+        v
+   Dhoondo service (app/service.py)
+     |-- importers.py   ZIP / JSON / CSV / links, saved vs reposted
+     |-- topics.py      offline topic tagger, related topics, synonyms
+     |-- ai.py          OPTIONAL tags + embeddings (OpenAI-compatible)
+     |-- search.py      hybrid ranking, per-user index cache
+     '-- store.py       ReelStore interface -> SQLite now, Postgres later
+
+--------------------------------------------------------------------------------
+WHY EACH LAYER EXISTS
+--------------------------------------------------------------------------------
+
+main.py (the HTTP layer)
+  Turns HTTP into calls on Dhoondo and shapes the response. It does not
+  parse files, rank search results, or touch SQL. That split means the
+  whole app can be tested without starting a server (see test_core.py).
+
+service.py (Dhoondo)
+  The one place that knows "how Dhoondo works": which workspace is
+  read-only, how big a library can get, what happens after an import.
+  Everything else is a dumb tool this class calls.
+
+importers.py
+  Turns whatever the user hands over - a ZIP export, a JSON file, a
+  CSV, a text list of links - into a flat list of Reel objects. It
+  never assumes a fixed JSON shape, because Instagram's export format
+  differs by data type (saved posts vs. saved collections vs. reposts);
+  instead it walks the tree looking for the href/timestamp/title pattern
+  Instagram uses everywhere.
+
+topics.py
+  Works offline, with no network call, so Dhoondo tags every reel the
+  moment it's added - with or without an AI key. ai.py can refine these
+  tags later; it never replaces them if AI is off or fails.
+
+ai.py
+  Optional. Built on urllib (standard library) instead of a vendor SDK,
+  so any OpenAI-compatible endpoint works, and every failure (no key,
+  timeout, bad response) degrades to "AI is off" instead of crashing
+  anything.
+
+search.py
+  Blends four signals so typos, synonyms and exact words all have a
+  path to a match (see the formula below). A small LRU cache keeps one
+  prebuilt index per workspace, rebuilt only when that workspace's data
+  actually changes (store.version()).
+
+store.py
+  A ReelStore Protocol with one implementation, SQLiteReelStore. The
+  rest of the app only calls the Protocol's methods, so a Postgres-
+  backed store (docs/SCALING.txt) can be swapped in without touching
+  service.py, search.py or main.py.
+
+--------------------------------------------------------------------------------
+REQUEST FLOW: IMPORTING A FILE
+--------------------------------------------------------------------------------
+
+  1. Browser posts the file to POST /api/import with X-Workspace.
+  2. main.py checks the size limit and calls core.import_file().
+  3. importers.parse_upload() picks a parser by file extension (or, for
+     a ZIP, by file name inside it) and returns a list of Reel objects,
+     already deduplicated by shortcode (merge_duplicates).
+  4. service._understand() offline-tags any reel without topics yet.
+  5. store.add_many() inserts new reels and, for reels that already
+     existed, unions their sources (so "saved" + later "reposted" -> both).
+  6. A background task calls enrich_with_ai(), which is a no-op unless
+     an AI key is configured.
+  7. The response reports how many reels were found, added, already
+     known, saved, and reposted.
+
+--------------------------------------------------------------------------------
+REQUEST FLOW: SEARCHING
+--------------------------------------------------------------------------------
+
+  1. Browser calls GET /api/search?q=...&topic=...&source=... .
+  2. service.search() asks store.version() for this workspace, and asks
+     the SearchEngine for that version's index - rebuilding it only if
+     the workspace changed since the index was last built.
+  3. If AI is on and the index has embeddings, the query itself is
+     embedded once.
+  4. search.run_search() scores every reel and returns the top matches.
+  5. Each Reel is turned into a plain dict for the JSON response.
+
+--------------------------------------------------------------------------------
+DATA MODEL
+--------------------------------------------------------------------------------
+
+One Reel per shortcode per workspace:
+
+  url, shortcode          the canonical Instagram link and its code
+  creator, caption, notes caption comes from captions, notes from the user
+  collection               an Instagram "saved to" collection name, if any
+  sources                  ["saved"], ["reposted"], or both
+  saved_at                 unix seconds, used for "newest first"
+  topics, keywords, summary, embedding   understanding, offline or AI
+
+A reel that's both saved and reposted is ONE row with both sources, not
+two rows - that's what makes "Reposted" a true filter instead of a
+separate, disconnected list.
+
+--------------------------------------------------------------------------------
+THE SEARCH FORMULA
+--------------------------------------------------------------------------------
+
+  score = 0.45 * word + 0.20 * char + 0.35 * topic + 0.55 * meaning
+
+  word    TF-IDF word/bigram coverage + cosine similarity.
+          Example: "weight loss" matches a reel whose caption says
+          "lose weight" because "weight" and "loss" are both covered.
+
+  char    character 3-5 gram cosine similarity. This is what forgives
+          typos: "protien" and "protein" share most of their 3-5 letter
+          chunks even though the words don't match exactly.
+
+  topic   offline topic tags, plus related topics at half strength.
+          Example: searching "fitness"-adjacent words also surfaces
+          "Healthy eating" reels, because Weight loss and Healthy
+          eating are marked related in topics.py.
+
+  meaning cosine similarity between AI embeddings, when AI is on.
+          Catches matches word overlap misses entirely, e.g. a query
+          and a caption that mean the same thing in different words.
+
+A reel only shows up if word > 0.15, OR char > 0.22, OR topic > 0, OR
+meaning > 0.35 - otherwise a low score everywhere just means "unrelated,"
+not "weakly related."

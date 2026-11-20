@@ -1,0 +1,38 @@
+================================================================================
+WHERE DHOONDO CAME FROM
+================================================================================
+
+The problem, in one line:
+  People save and repost hundreds of Instagram reels, but Instagram has
+  no search for Saved, and none for your reposts either.
+
+This idea started from an Instagram reel by @yashdocuments, captioned
+"This idea has a lot of potential and nobody is building...". It had no
+voice-over, just on-screen text:
+
+  0-3s    "Your Instagram saved folder"
+          "1,000+ reels saved"
+
+  3-6s    "Once in a blue moon you need them... you can't find them."
+          search: "that diet reel I saved..." -> "No results found"
+
+  6-9s    "Imagine a tool made with AI that scans your Instagram reels
+          and it understands them."
+          "1,247 reels understood"
+
+  9-12s   "Search anything."
+          search: "weight loss" ->
+            Fat-loss meal prep, 10-min HIIT, Morning water hack,
+            Protein breakfast, 10k steps routine, Sleep & fat loss
+          "Found 23 reels"
+
+  12-15s  "Would you use this?"
+          Comment BUILD.
+
+--------------------------------------------------------------------------------
+WHAT DHOONDO ADDS
+--------------------------------------------------------------------------------
+
+Dhoondo goes one step further and also covers reels you REPOSTED, not
+just the ones you saved. A reel you both saved and reposted shows up
+once, tagged as both, instead of as two separate, half-findable things.

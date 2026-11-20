@@ -1,0 +1,90 @@
+================================================================================
+DHOONDO - SCALING NOTES
+================================================================================
+
+This describes how Dhoondo would grow from "one person's side project"
+to "many people using it at once," without a rewrite at each step.
+
+--------------------------------------------------------------------------------
+TODAY'S LIMITS
+--------------------------------------------------------------------------------
+
+  - One process. SQLite with one shared connection and a lock around
+    every write - fine for a single server, not for several.
+  - Each workspace's search index is built in memory from scratch the
+    first time it's needed, then cached (an LRU of up to 256 workspaces)
+    and only rebuilt when that workspace's data actually changes.
+  - A library is capped at 10,000 reels (DHOONDO_MAX_REELS); an index
+    that size still fits comfortably in memory.
+  - AI enrichment runs as a FastAPI BackgroundTask after each write -
+    fine for occasional imports, not for many people importing at once.
+  - A workspace is just a random id kept in the browser's local
+    storage - there is no account, so it never follows you to another
+    device or survives clearing site data.
+
+--------------------------------------------------------------------------------
+STAGE 1 - MORE THAN ONE SERVER PROCESS
+--------------------------------------------------------------------------------
+
+  - Add a PostgresReelStore that implements the same ReelStore Protocol
+    as SQLiteReelStore (store.py). Nothing above the store layer
+    changes, because service.py, search.py and main.py only call the
+    Protocol's methods.
+  - Run several worker processes behind a load balancer. Because the
+    search cache is keyed by (workspace_id, version), two workers with
+    their own cache still agree on when to rebuild: a write bumps the
+    version in Postgres, and the next read on any worker sees the new
+    version and rebuilds.
+
+--------------------------------------------------------------------------------
+STAGE 2 - MANY ACTIVE USERS, BIGGER LIBRARIES
+--------------------------------------------------------------------------------
+
+  - Move search out of pure in-memory scikit-learn and into Postgres:
+    full-text search (tsvector) for the word signal, pg_trgm for the
+    character/typo signal, and pgvector with an HNSW index for the
+    meaning signal once embeddings are involved. The scoring formula in
+    docs/ARCHITECTURE.txt stays the same; only where each signal is
+    computed changes.
+  - Move AI enrichment off the request path entirely, into a job queue
+    (Redis + RQ or Celery), so a big import doesn't tie up a web worker.
+  - Cache embeddings by a hash of their text, so editing unrelated
+    fields on a reel doesn't force a re-embed.
+  - Move uploaded files to object storage (S3-compatible) instead of
+    reading them fully into memory in the request handler.
+
+--------------------------------------------------------------------------------
+STAGE 3 - MORE FEATURES, NOT JUST MORE SCALE
+--------------------------------------------------------------------------------
+
+  what                          how it fits in
+  -----------------------------  ----------------------------------------
+  Liked reels (a third source)   add "liked" to importers.SOURCES and a
+                                  filename hint in source_from_name();
+                                  everything else (store, search, UI
+                                  tabs) already generalizes over sources.
+  Real accounts                  swap the X-Workspace header for a login
+                                  dependency in main.py; workspace_id
+                                  becomes the account id instead of a
+                                  random string.
+  Browser extension bulk-upsert  a bulk endpoint that accepts many reels
+                                  at once (captions Instagram's export
+                                  doesn't include, scraped client-side,
+                                  never by Dhoondo's own server).
+  A Whisper transcription worker  a queue job that downloads nothing
+                                  from Instagram directly; it only
+                                  processes files/links the user already
+                                  gave Dhoondo.
+  Rate limiting                  a reverse-proxy or middleware limit on
+                                  /api/import and /api/reels, since those
+                                  are the only write-heavy endpoints.
+
+--------------------------------------------------------------------------------
+WHAT'S ALREADY IN PLACE FOR THIS
+--------------------------------------------------------------------------------
+
+  - Storage sits behind a Protocol (ReelStore), not a concrete class.
+  - Business logic (service.py) never imports FastAPI or SQLite directly.
+  - Every setting is an env var with a safe default (config.py).
+  - The search cache already keys off a version counter, not off time,
+    so it's correct the moment any worker adds a Postgres-backed store.
