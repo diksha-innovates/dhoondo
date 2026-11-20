@@ -1,10 +1,150 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <title>Dhoondo</title>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dhoondo · find any reel you saved or reposted</title>
+<meta name="description" content="Search the Instagram reels you saved or reposted, in plain words. Typos forgiven, topics understood, no login required." />
+<meta name="theme-color" content="#1B1340" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231B1340'/%3E%3Ccircle cx='27' cy='27' r='13' fill='none' stroke='%23FFB000' stroke-width='6'/%3E%3Cline x1='37' y1='37' x2='50' y2='50' stroke='%23FFB000' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <p>Dhoondo placeholder - built in milestone M7.</p>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <div class="wordmark">dhoondo<span class="dot" aria-hidden="true"></span></div>
+    <div class="lib-switch" role="group" aria-label="Choose library">
+      <button type="button" id="tab-demo" aria-pressed="true">Sample reels</button>
+      <button type="button" id="tab-mine" aria-pressed="false">My reels</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="hero">
+    <h1>Find any reel you saved or reposted.</h1>
+    <p class="lede">
+      Type what you remember, in your own words. Dhoondo knows what each reel
+      is about, so &ldquo;weight loss&rdquo; also finds the HIIT workout and
+      the meal-prep reel.
+    </p>
+  </section>
+
+  <form role="search" id="search-form" class="search-box">
+    <span class="search-icon" aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><circle cx="10.5" cy="10.5" r="6.5" stroke="currentColor" stroke-width="2.4"/><line x1="15.3" y1="15.3" x2="21" y2="21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+    </span>
+    <label class="visually-hidden" for="search-input">Search your saved and reposted reels</label>
+    <input id="search-input" name="q" type="text" autocomplete="off" spellcheck="false" />
+    <button type="submit">Dhoondo</button>
+  </form>
+
+  <p class="library-note" id="library-note" aria-live="polite"></p>
+
+  <nav id="sources" class="sources" aria-label="Filter by source" hidden>
+    <button type="button" data-source="" aria-pressed="true">All <span class="count" data-count="all"></span></button>
+    <button type="button" data-source="saved" aria-pressed="false">🔖 Saved <span class="count" data-count="saved"></span></button>
+    <button type="button" data-source="reposted" aria-pressed="false">🔁 Reposted <span class="count" data-count="reposted"></span></button>
+  </nav>
+
+  <ul id="topics" class="topics" hidden></ul>
+
+  <div class="results-header">
+    <p id="results-heading" aria-live="polite"></p>
+  </div>
+
+  <div id="grid" class="grid"></div>
+
+  <div id="empty-state" class="empty-state" hidden></div>
+
+  <section id="onboarding" class="onboarding" hidden>
+    <h2>Bring your saved and reposted reels in</h2>
+    <ol class="steps">
+      <li>
+        Open Instagram &rarr; profile &rarr; menu &rarr; Accounts Center &rarr;
+        Your information and permissions &rarr; Download your information.
+      </li>
+      <li>
+        Pick &ldquo;Saved&rdquo;, plus your reposts if Instagram lists them.
+        Choose format JSON and request the download.
+      </li>
+      <li>
+        Drop the ZIP file here. Dhoondo reads only your saved and reposted
+        lists, works out which is which, and ignores everything else.
+      </li>
+    </ol>
+
+    <label id="drop-zone" class="drop-zone" for="import-input">
+      <span class="drop-zone-title">Drop your Instagram export here</span>
+      <span class="drop-zone-hint">or click to choose a file (.zip, .json, .csv, .txt, .html)</span>
+      <input id="import-input" type="file" accept=".zip,.json,.csv,.txt,.html,.htm" hidden />
+    </label>
+
+    <div class="import-options">
+      <label for="import-source">What's in this file?</label>
+      <select id="import-source">
+        <option value="">Work it out for me</option>
+        <option value="saved">Reels I saved</option>
+        <option value="reposted">Reels I reposted</option>
+      </select>
+    </div>
+    <p class="hint">You can also add a single reel link with the button below.</p>
+  </section>
+
+  <div id="mine-actions" class="actions-row" hidden>
+    <button type="button" id="btn-add-reel">Add a reel link</button>
+    <label class="file-button" for="import-more-input">
+      Import more
+      <input id="import-more-input" type="file" accept=".zip,.json,.csv,.txt,.html,.htm" hidden />
+    </label>
+    <button type="button" id="btn-delete-library" class="danger">Delete my library</button>
+  </div>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>Open source &middot; no login &middot; no tracking &middot;</span>
+    <a href="https://github.com/diksha-innovates/dhoondo" target="_blank" rel="noopener">View on GitHub</a>
+  </div>
+</footer>
+
+<dialog id="detail">
+  <button type="button" class="dialog-close" id="detail-close" aria-label="Close">&times;</button>
+  <div id="detail-content"></div>
+</dialog>
+
+<dialog id="add">
+  <button type="button" class="dialog-close" id="add-close" aria-label="Close">&times;</button>
+  <form id="add-form">
+    <h2>Add a reel</h2>
+    <label for="add-url">Reel link</label>
+    <input id="add-url" name="url" type="url" required placeholder="https://www.instagram.com/reel/..." />
+
+    <fieldset class="source-choice">
+      <label><input type="radio" name="add-source" value="saved" checked /> 🔖 I saved it</label>
+      <label><input type="radio" name="add-source" value="reposted" /> 🔁 I reposted it</label>
+    </fieldset>
+
+    <label for="add-caption">Caption (optional)</label>
+    <input id="add-caption" name="caption" type="text" />
+
+    <label for="add-notes">Your notes (optional)</label>
+    <textarea id="add-notes" name="notes" rows="3"></textarea>
+
+    <p class="form-error" id="add-error" role="alert" hidden></p>
+
+    <button type="submit">Add reel</button>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status"></div>
+
+<script src="/static/app.js"></script>
 </body>
 </html>
