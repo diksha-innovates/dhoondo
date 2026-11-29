@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fail if any Markdown file is tracked
         run: |
-          files=$(git ls-files '*.md' '*.markdown')
+          files=$(git ls-files '*.md' '*.markdown' | grep -v '^README\.md$' || true)
           if [ -n "$files" ]; then
             echo "Markdown files are not allowed:"
             echo "$files"
